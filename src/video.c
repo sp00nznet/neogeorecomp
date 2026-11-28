@@ -25,6 +25,8 @@ static uint32_t s_pens[2][0x1000];
 static int      s_pal_bank;
 
 static uint8_t *s_spr;          /* decoded sprites: 256 bytes per tile */
+static uint16_t *s_spr_blank;   /* per tile: bit r set = row r is all transparent */
+static uint8_t *s_fix_blank_cart, *s_fix_blank_bios;   /* the same for fix tiles, 8 rows */
 static uint32_t s_spr_tiles_mask;
 static uint8_t *s_fix_cart, *s_fix_bios;
 static size_t   s_fix_cart_tiles;
@@ -94,6 +96,14 @@ static void decode_sprites(const uint8_t *crom, size_t size) {
             }
         }
     }
+    s_spr_blank = (uint16_t *)calloc(tiles, sizeof *s_spr_blank);
+    for (size_t t = 0; t < tiles; t++)
+        for (int y = 0; y < 16; y++) {
+            const uint8_t *r = s_spr + t * 256 + y * 16;
+            int any = 0;
+            for (int x = 0; x < 16; x++) any |= r[x];
+            if (!any) s_spr_blank[t] |= (uint16_t)(1u << y);
+        }
     /* Tile numbers are masked to the next power of two, as the address
      * lines above the fitted ROMs are simply not connected. */
     uint32_t pow2 = 1;
@@ -117,12 +127,25 @@ static uint8_t *decode_fix(const uint8_t *rom, size_t size) {
     return out;
 }
 
+static uint8_t *fix_blank(const uint8_t *tiles, size_t n) {
+    uint8_t *m = (uint8_t *)calloc(n, 1);
+    for (size_t t = 0; t < n; t++)
+        for (int y = 0; y < 8; y++) {
+            int any = 0;
+            for (int x = 0; x < 8; x++) any |= tiles[t * 64 + y * 8 + x];
+            if (!any) m[t] |= (uint8_t)(1u << y);
+        }
+    return m;
+}
+
 int video_load(const uint8_t *crom, size_t crom_size, const uint8_t *srom, size_t srom_size,
                const uint8_t *sfix, const uint8_t *zoom_rom) {
     decode_sprites(crom, crom_size);
     s_fix_cart = decode_fix(srom, srom_size);
     s_fix_cart_tiles = srom_size / 32;
     s_fix_bios = decode_fix(sfix, 0x20000);
+    s_fix_blank_cart = fix_blank(s_fix_cart, s_fix_cart_tiles);
+    s_fix_blank_bios = fix_blank(s_fix_bios, 0x20000 / 32);
     memcpy(s_zoom_rom, zoom_rom, sizeof(s_zoom_rom));
     for (int b = 0; b < 2; b++)
         for (int i = 0; i < 0x1000; i++) s_pens[b][i] = color_to_argb(0);
@@ -133,6 +156,8 @@ void video_set_fix_bios(int bios) { s_fix_use_bios = bios; }
 
 void video_shutdown(void) {
     free(s_spr); free(s_fix_cart); free(s_fix_bios);
+    free(s_spr_blank); free(s_fix_blank_cart); free(s_fix_blank_bios);
+    s_spr_blank = NULL; s_fix_blank_cart = s_fix_blank_bios = NULL;
     s_spr = s_fix_cart = s_fix_bios = NULL;
 }
 
@@ -145,10 +170,15 @@ static int on_line(int scanline, int y, int rows) {
     return scanline >= y || scanline <= max_y;
 }
 
-static void draw_sprites(int scanline, uint32_t *row) {
-    const uint32_t *pens = s_pens[s_pal_bank];
-    int x = 0, y = 0, rows = 0, zoom_y = 0, zoom_x = 0, drawn = 0;
+/* The sprite chains as SCB2-4 lay them out (sticky sprites resolved), the ones with rows only, in
+ * order: rebuilt when the game writes SCB2-4 (lspc_scb_dirty), not walked per scanline. */
+typedef struct { int16_t n, x, y, rows, zoom_y, zoom_x; } spr_t;
+static spr_t s_list[381];
+static int s_nlist;
 
+static void build_list(void) {
+    int x = 0, y = 0, rows = 0, zoom_y = 0, zoom_x = 0;
+    s_nlist = 0;
     for (int n = 0; n < 381; n++) {
         uint16_t ctl = lspc_vram[0x8200 + n];
         uint16_t zoom = lspc_vram[0x8000 + n];
@@ -162,7 +192,21 @@ static void draw_sprites(int scanline, uint32_t *row) {
             zoom_x = (zoom >> 8) & 0x0F;
             rows = ctl & 0x3F;
         }
-        if (rows == 0 || !on_line(scanline, y, rows)) continue;
+        if (rows) s_list[s_nlist++] = (spr_t){ (int16_t)n, (int16_t)x, (int16_t)y, (int16_t)rows,
+                                                (int16_t)zoom_y, (int16_t)zoom_x };
+    }
+    lspc_scb_dirty = 0;
+}
+
+static void draw_sprites(int scanline, uint32_t *row) {
+    const uint32_t *pens = s_pens[s_pal_bank];
+    int drawn = 0;
+    if (lspc_scb_dirty) build_list();
+
+    for (int k = 0; k < s_nlist; k++) {
+        const spr_t *sp = &s_list[k];
+        int n = sp->n, x = sp->x, y = sp->y, rows = sp->rows, zoom_y = sp->zoom_y, zoom_x = sp->zoom_x;
+        if (!on_line(scanline, y, rows)) continue;
         if (++drawn > 96) break;
         if (x >= 0x140 && x <= 0x1F0) continue;
 
@@ -189,8 +233,15 @@ static void draw_sprites(int scanline, uint32_t *row) {
         else if (attr & 0x0004) code = (code & ~3u) | (lspc_anim_counter & 3);
         if (attr & 0x0002) tile_row ^= 0x0F;
 
+        if (s_spr_blank[code & s_spr_tiles_mask] >> tile_row & 1) continue;   /* nothing to draw */
         const uint8_t *gfx = s_spr + ((size_t)(code & s_spr_tiles_mask) << 8) + (tile_row << 4);
         const uint32_t *pal = pens + ((attr >> 8) << 4);
+        if (zoom_x == 15 && x + 16 <= NG_SCREEN_W) {   /* unshrunk and on screen: no checks per pixel */
+            uint32_t *o = row + x;
+            if (attr & 1) { for (int i = 0; i < 16; i++) { int c = gfx[15 - i]; if (c) o[i] = pal[c]; } }
+            else          { for (int i = 0; i < 16; i++) { int c = gfx[i];      if (c) o[i] = pal[c]; } }
+            continue;
+        }
         const uint8_t *zx = s_zoom_x[zoom_x];
         int px = x;
         for (int i = 0; i < 16; i++) {
@@ -206,11 +257,12 @@ static void draw_fix(int scanline, uint32_t *row) {
     const uint32_t *pens = s_pens[s_pal_bank];
     const uint8_t *gfx = s_fix_use_bios ? s_fix_bios : s_fix_cart;
     size_t tiles = s_fix_use_bios ? 0x20000 / 32 : s_fix_cart_tiles;
+    const uint8_t *blank = s_fix_use_bios ? s_fix_blank_bios : s_fix_blank_cart;
     int map_row = scanline >> 3, y = scanline & 7;
     for (int col = 0; col < 40; col++) {
         uint16_t e = lspc_vram[0x7000 + (col << 5) + map_row];
         uint32_t code = e & 0x0FFF;
-        if (code >= tiles) continue;
+        if (code >= tiles || (blank[code] >> y & 1)) continue;
         const uint8_t *px = gfx + code * 64 + y * 8;
         const uint32_t *pal = pens + ((e >> 12) << 4);
         for (int i = 0; i < 8; i++)

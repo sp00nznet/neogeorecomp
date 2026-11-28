@@ -22,6 +22,7 @@
 #include <string.h>
 
 uint16_t lspc_vram[0x10000];
+int      lspc_scb_dirty = 1;   /* SCB2-4 written: video.c rebuilds its sprite chain list */
 uint8_t  lspc_anim_counter;
 
 static uint16_t s_addr, s_mod;
@@ -95,7 +96,9 @@ void lspc_write(uint32_t addr, uint16_t v) {
     switch (addr & 0xE) {
     case 0x0: s_addr = v; break;
     case 0x2:
-        lspc_vram[vram_index(s_addr)] = v;
+        {   uint32_t i = vram_index(s_addr);
+            if (i >= 0x8000 && i < 0x8600 && lspc_vram[i] != v) lspc_scb_dirty = 1;
+            lspc_vram[i] = v; }
         s_addr = (uint16_t)((s_addr & 0x8000) | ((s_addr + s_mod) & 0x7FFF));
         break;
     case 0x4: s_mod = v; break;

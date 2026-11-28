@@ -22,6 +22,11 @@ endif()
 
 # ---- Musashi (MIT): 68000 interpreter, the fallback and the oracle ----
 # m68kmake generates the opcode handlers from m68k_in.c at build time.
+# A cross build (the 3DS) cannot run m68kmake: it takes the tables a native build made.
+set(NG_MUSASHI_GEN "" CACHE PATH "Musashi opcode tables from a native build (cross builds)")
+if(NG_MUSASHI_GEN)
+    set(MUSASHI_GEN ${NG_MUSASHI_GEN})
+else()
 add_executable(m68kmake ${NG_EXT}/musashi/m68kmake.c)
 if(MSVC)
     target_compile_definitions(m68kmake PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -37,6 +42,7 @@ add_custom_command(
     COMMAND m68kmake ${MUSASHI_GEN} ${NG_EXT}/musashi/m68k_in.c
     DEPENDS m68kmake ${NG_EXT}/musashi/m68k_in.c
     COMMENT "Generating Musashi opcode tables")
+endif()
 
 add_library(musashi STATIC
     ${NG_EXT}/musashi/m68kcpu.c
@@ -89,7 +95,12 @@ target_include_directories(neogeorecomp
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(neogeorecomp PUBLIC musashi z80core ymfm)
-if(TARGET SDL2::SDL2)
+if(NINTENDO_3DS)
+    # The 3DS: libctru straight (src/window_3ds.c).
+    target_sources(neogeorecomp PRIVATE src/window_3ds.c)
+    target_compile_definitions(neogeorecomp PRIVATE NG_YM_THREAD)   # the synth on core 2 of a New 3DS
+    target_link_libraries(neogeorecomp PUBLIC ctru m)
+elseif(TARGET SDL2::SDL2)
     # Visible to the game's CMakeLists too, so it can ship the DLL.
     set_target_properties(SDL2::SDL2 PROPERTIES IMPORTED_GLOBAL TRUE)
     target_sources(neogeorecomp PRIVATE src/window_sdl.c)
@@ -106,6 +117,7 @@ else()
 endif()
 
 # ---- m68krecomp: the recompiler, linked into each game's generator ----
+if(NOT NINTENDO_3DS)
 add_library(m68krecomp_core STATIC
     tools/m68krecomp/decode.c
     tools/m68krecomp/emit.c
@@ -125,6 +137,7 @@ add_executable(m68krecomp tools/m68krecomp/main.c)
 target_link_libraries(m68krecomp PRIVATE m68krecomp_core)
 
 target_include_directories(m68krecomp PRIVATE tools/m68krecomp)
+endif()
 
 # ---- conformance harness (docs/conformance.md) ----
 # Musashi's 68000 test programs, recompiled at build time and run natively.

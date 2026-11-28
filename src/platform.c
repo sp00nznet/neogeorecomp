@@ -13,6 +13,10 @@
 #ifdef _WIN32
 #define popen _popen
 #define pclose _pclose
+#elif defined(__3DS__)
+/* No processes on a 3DS: --record has no ffmpeg to pipe to. */
+#define popen(cmd, mode) ((void)(cmd), (void)(mode), (FILE *)NULL)
+#define pclose(f) ((void)(f), 0)
 #endif
 
 #ifdef _WIN32
@@ -67,7 +71,7 @@ static FILE *s_rec;
 
 /* The window lives in window_sdl.c; builds without SDL2 get these stubs
  * and run headless only. */
-#ifndef NG_HAVE_SDL
+#if !defined(NG_HAVE_SDL) && !defined(__3DS__)
 int  window_open(const char *title, int scale) {
     (void)title; (void)scale;
     fprintf(stderr, "error: built without SDL2; run with --headless\n");

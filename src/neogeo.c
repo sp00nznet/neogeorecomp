@@ -10,6 +10,9 @@
  * are reproducible: `<frame>[-<end>] <button>[+<button>...]`, one per line.
  */
 #include "ng_internal.h"
+
+/* Set by a slow host for a frame it will not show: the frame runs, its lines are not drawn. */
+int ng_render_skip;
 #include <neogeorecomp/bus.h>
 #include "romload.h"
 #include <stdio.h>
@@ -172,7 +175,7 @@ static void run_frame(void) {
     for (int line = 0; line < NG_LINES_PER_FRAME; line++) {
         int64_t ls = fs + (int64_t)line * NG_CLOCKS_PER_LINE;
         run_until(ls);
-        if (line >= NG_FIRST_VISIBLE && line < NG_VBLANK_LINE)
+        if (line >= NG_FIRST_VISIBLE && line < NG_VBLANK_LINE && !ng_render_skip)
             video_render_line(line - NG_FIRST_VISIBLE, s_fb + (line - NG_FIRST_VISIBLE) * NG_SCREEN_W);
         if (line == NG_VBLANK_LINE) {
             run_until(ls + NG_VBLANK_HPOS * 2);

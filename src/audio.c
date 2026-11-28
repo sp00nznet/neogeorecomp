@@ -48,8 +48,20 @@ static int16_t s_ring[RING * 2];
 static size_t s_ring_head, s_ring_count;
 static int64_t s_samples_done;      /* samples generated since power-on */
 
+#ifdef NG_YM_THREAD
+int    ym2610_async(void);
+void   ym2610_generate_async(size_t n);
+size_t ym2610_take(int16_t *out, size_t max);
+#endif
 static void generate_to_now(void) {
     int64_t target = s_z80_clock / SAMPLE_CLOCKS;
+#ifdef NG_YM_THREAD
+    if (ym2610_async()) {   /* the worker makes them (ym2610.cpp) */
+        if (s_samples_done < target) ym2610_generate_async((size_t)(target - s_samples_done));
+        s_samples_done = target;
+        return;
+    }
+#endif
     while (s_samples_done < target) {
         size_t n = (size_t)(target - s_samples_done), tail = (s_ring_head + s_ring_count) % RING;
         if (n > RING - tail) n = RING - tail;
@@ -252,6 +264,9 @@ void audio_select_bios_rom(int bios) {
 
 size_t audio_take_samples(int16_t *out, size_t max_frames) {
     generate_to_now();
+#ifdef NG_YM_THREAD
+    if (ym2610_async()) return ym2610_take(out, max_frames);
+#endif
     size_t n = s_ring_count < max_frames ? s_ring_count : max_frames;
     for (size_t i = 0; i < n; i++) {
         out[i * 2] = s_ring[s_ring_head * 2];

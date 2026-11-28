@@ -45,6 +45,8 @@ void     lspc_vblank(void);              /* IRQ1 time: auto-anim + timer autoloa
 int64_t  lspc_timer_deadline(void);
 void     lspc_timer_fire(void);
 extern uint16_t lspc_vram[0x10000];
+extern int      lspc_scb_dirty;
+extern int      ng_render_skip;   /* neogeo.c: skip drawing this frame */
 extern uint8_t  lspc_anim_counter;
 
 /* ---- palette RAM (video.c) ---- */
