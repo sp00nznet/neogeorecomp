@@ -25,7 +25,8 @@ static uint32_t s_fb[NG_SCREEN_W * NG_SCREEN_H];
 #define MAX_SHOTS 64
 typedef struct {
     const char *rom_path, *bios_path, *record, *input, *dump_misses, *bios_name, *wav;
-    int headless, interp, verify, scale, mute;
+    int headless, interp, verify, scale, mute, audio_raw;
+    double audio_lp;
     long frames;
     struct { long frame; const char *path; } shots[MAX_SHOTS];
     int nshots;
@@ -47,12 +48,15 @@ static void usage(const char *prog) {
         "  --dump-misses FILE    write interpreted entry points for the recompiler\n"
         "  --scale N             window scale (default 3)\n"
         "  --wav FILE            write the audio to a WAV file\n"
-        "  --mute                no sound from the window\n", prog);
+        "  --mute                no sound from the window\n"
+        "  --audio-lp HZ         output lowpass corner (default 15000, 0 disables)\n"
+        "  --audio-raw           bypass the output filters (resampling still applies)\n", prog);
 }
 
 static int parse_args(int argc, char **argv, options_t *o) {
     memset(o, 0, sizeof(*o));
     o->rom_path = "roms"; o->scale = 3; o->frames = -1; o->bios_name = "sp-s2.sp1";
+    o->audio_lp = 15000.0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
         const char *next = i + 1 < argc ? argv[i + 1] : NULL;
@@ -69,6 +73,8 @@ static int parse_args(int argc, char **argv, options_t *o) {
         else if (!strcmp(a, "--scale") && next) { o->scale = atoi(next); i++; }
         else if (!strcmp(a, "--wav") && next) { o->wav = next; i++; }
         else if (!strcmp(a, "--mute")) o->mute = 1;
+        else if (!strcmp(a, "--audio-lp") && next) { o->audio_lp = atof(next); i++; }
+        else if (!strcmp(a, "--audio-raw")) o->audio_raw = 1;
         else if (!strcmp(a, "--screenshot") && next) {
             const char *colon = strchr(next, ':');
             if (!colon || o->nshots == MAX_SHOTS) { usage(argv[0]); return -1; }
@@ -235,6 +241,7 @@ int ng_main(int argc, char **argv, const ng_game_t *game,
     io_reset(1);
     video_load(crom, game->crom_size, srom, srom_sz, sfix, lo);
     free(crom);
+    dsp_init(NG_CHIP_RATE, NG_AUDIO_RATE, o.audio_lp, o.audio_raw);
     audio_init(m1, m1_sz, sm1, vroms, vsizes, nv);
     exec_init(funcs, nfuncs, o.interp || nfuncs == 0);
     exec_set_verify(o.verify);

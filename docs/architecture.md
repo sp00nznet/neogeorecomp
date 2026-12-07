@@ -20,6 +20,7 @@ A game repo contributes a ROM layout (`ng_game_t`) and nothing else. It has no a
 | `src/io.c` | controllers, status ports, DIPs, the system latch, the uPD4990A calendar |
 | `src/audio.c` | the Z80 (memory, banking, ports, NMI), the 68k-Z80 latches, YM2610 timers, and the sample buffer |
 | `src/ym2610.cpp` | YM2610 synthesis through ymfm: FM, SSG, ADPCM-A/B from the V ROMs |
+| `src/dsp.c` | output audio chain: DC blocker, analog-output lowpass, windowed-sinc resampler to the host rate, soft limiter |
 | `src/platform.c`, `src/window_sdl.c` | headless output, `--record`, PNG writer, crash reports; the optional SDL2 window |
 | `src/romload.c` | reading a set's files into regions; shared with the recompiler so both see the same program |
 | `tools/m68krecomp/` | decoder, discovery, C emitter |
