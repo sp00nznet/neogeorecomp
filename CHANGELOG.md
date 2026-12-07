@@ -4,6 +4,9 @@ All notable changes to this project. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Added
+- **Output audio chain** (`src/dsp.c`): what used to be the raw chip stream hard-clipped to int16 at the YM2610's own 55555 Hz is now modelled after the board's analog output stage. The FM/SSG sum keeps its headroom in float instead of clipping at the mix; a DC blocker stands in for the output coupling capacitors, a first-order lowpass for the 4558 op-amp feedback network (`--audio-lp HZ`, default 15000), a 32-tap windowed-sinc polyphase resampler converts to a standard 48000 Hz for the window and `--wav` (the ultrasonic FM content no longer aliases through SDL's own converter), and a soft limiter rounds off the rare remaining peaks. `--audio-raw` bypasses everything but the resampler for comparison.
+
 ## [0.2.0] - 2026-10-20
 
 The runtime is rebuilt as a generic model of the MVS board (#1). The previous runtime (v0.1.0) was shaped around Neo Drift Out with title-specific patches; nothing from it survives except the name.

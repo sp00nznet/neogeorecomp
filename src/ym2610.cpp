@@ -59,8 +59,12 @@ uint8_t ym2610_read(int port) {
     return s_chip ? s_chip->chip.read((uint32_t)port) : 0;
 }
 
-/* `n` stereo samples at the chip's rate (8 MHz / 144). */
-void ym2610_generate(int16_t *out, size_t n) {
+/* `n` stereo samples at the chip's rate (8 MHz / 144), as unclipped
+ * int32: ymfm already clamps FM+ADPCM to 16 bits inside the chip, as the
+ * real YM3016 DAC does, but the SSG (data[2]) is summed here in the
+ * analog domain — on the board the op-amps add it without any digital
+ * clipping, so the mix keeps its headroom for dsp.c. */
+void ym2610_generate(int32_t *out, size_t n) {
     ymfm::ym2610::output_data o;
     for (size_t i = 0; i < n; i++) {
         int32_t l = 0, r = 0;
@@ -69,8 +73,8 @@ void ym2610_generate(int16_t *out, size_t n) {
             l = o.data[0] + o.data[2];
             r = o.data[1] + o.data[2];
         }
-        out[i * 2] = (int16_t)(l < -32768 ? -32768 : l > 32767 ? 32767 : l);
-        out[i * 2 + 1] = (int16_t)(r < -32768 ? -32768 : r > 32767 ? 32767 : r);
+        out[i * 2] = l;
+        out[i * 2 + 1] = r;
     }
 }
 

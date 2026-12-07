@@ -74,8 +74,16 @@ void    audio_command(uint8_t cmd);      /* 68k write to $320000 */
 uint8_t audio_reply(void);               /* 68k read of $320000 */
 void    audio_select_bios_rom(int bios); /* SM1 vs cart M1 */
 size_t  audio_take_samples(int16_t *out, size_t max_frames);  /* stereo, NG_AUDIO_RATE */
-#define NG_AUDIO_RATE 55555                  /* the YM2610's: 8 MHz / 144 */
+#define NG_AUDIO_RATE 48000                  /* host rate, after dsp.c's resampler */
+#define NG_CHIP_RATE (4000000.0 / 72.0)      /* the YM2610's: 8 MHz / 144 */
 void    audio_shutdown(void);
+
+/* ---- output audio chain (dsp.c) ---- */
+void   dsp_init(double in_rate, double out_rate, double lp_hz, int raw);
+void   dsp_reset(void);
+int    dsp_needs_input(void);
+void   dsp_put(int32_t l, int32_t r);        /* one stereo frame, unclipped, fs = 32768 */
+size_t dsp_get(int16_t *out, size_t max_frames);
 
 /* ---- execution engine (exec.c) ---- */
 void exec_init(const ng_func_entry_t *funcs, size_t nfuncs, int interp_only);

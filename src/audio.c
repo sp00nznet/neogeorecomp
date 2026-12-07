@@ -40,11 +40,11 @@ void    ym2610_init(const uint8_t *const *vroms, const size_t *sizes, int n);
 void    ym2610_reset(void);
 void    ym2610_write(int port, uint8_t v);
 uint8_t ym2610_read(int port);
-void    ym2610_generate(int16_t *out, size_t n);
+void    ym2610_generate(int32_t *out, size_t n);
 
 #define SAMPLE_CLOCKS 72
 #define RING 16384                  /* stereo samples, about 0.3 s */
-static int16_t s_ring[RING * 2];
+static int32_t s_ring[RING * 2];
 static size_t s_ring_head, s_ring_count;
 static int64_t s_samples_done;      /* samples generated since power-on */
 
@@ -204,6 +204,7 @@ void audio_reset(void) {
     s_z80_clock = ng_cycles / 3;
     s_z.cyc = 0;
     ym2610_reset();
+    dsp_reset();
     s_samples_done = s_z80_clock / SAMPLE_CLOCKS;
 }
 
@@ -250,16 +251,24 @@ void audio_select_bios_rom(int bios) {
     s_cmd = cmd; s_reply = reply;
 }
 
+/* The raw ring holds chip-rate frames; they are fed to the DSP chain on
+ * demand, a frame at a time, and what comes out is stereo at the host
+ * rate (NG_AUDIO_RATE). Leftover raw input simply stays in the ring. */
 size_t audio_take_samples(int16_t *out, size_t max_frames) {
     generate_to_now();
-    size_t n = s_ring_count < max_frames ? s_ring_count : max_frames;
-    for (size_t i = 0; i < n; i++) {
-        out[i * 2] = s_ring[s_ring_head * 2];
-        out[i * 2 + 1] = s_ring[s_ring_head * 2 + 1];
-        s_ring_head = (s_ring_head + 1) % RING;
+    size_t produced = 0;
+    while (produced < max_frames) {
+        while (dsp_needs_input()) {
+            if (!s_ring_count) return produced;
+            dsp_put(s_ring[s_ring_head * 2], s_ring[s_ring_head * 2 + 1]);
+            s_ring_head = (s_ring_head + 1) % RING;
+            s_ring_count--;
+        }
+        size_t n = dsp_get(out + produced * 2, max_frames - produced);
+        if (!n) break;
+        produced += n;
     }
-    s_ring_count -= n;
-    return n;
+    return produced;
 }
 
 void audio_shutdown(void) {}

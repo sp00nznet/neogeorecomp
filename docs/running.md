@@ -31,6 +31,8 @@ error: missing ROM files; see docs/running.md for the expected set
   --verify              re-run every recompiled block in the interpreter and compare
   --dump-misses FILE    write interpreted entry points for the recompiler
   --scale N             window scale (default 3)
+  --audio-lp HZ         output lowpass corner (default 15000, 0 disables)
+  --audio-raw           bypass the output filters (resampling still applies)
 ```
 
 Frame numbers count 59.19 Hz video frames from power-on. The MVS BIOS eyecatcher finishes at about frame 600, and Metal Slug's title appears at about frame 1200.
